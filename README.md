@@ -1,33 +1,139 @@
 # SwitchQuest
 
-SwitchQuest signs users in with Google, stores profile/goal dates and per-quest progress in Firestore, and keeps the shared syllabus in a versioned Firestore document. New Google accounts are asked for a switch target date on first sign-in; the date then follows their account.
+SwitchQuest is a gamified interview-preparation tracker for job seekers preparing for software engineering interviews. Players work through DSA, low-level design (LLD), and high-level design (HLD) quests. Google sign-in keeps their profile and progress in Firebase. An admin can review all player progress and publish the shared syllabus.
 
-## Firebase project
+Live app: [https://switchquest.web.app](https://switchquest.web.app)
 
-The supplied web app config is in `firebase-config.js`. The Google account allowed to edit the shared syllabus is configured there and restricted again by `firestore.rules`.
+## Functional use cases
 
-Before the app can sign in or save data:
+### Player
 
-1. In Firebase Console for project `switchquest`, enable **Authentication → Sign-in method → Google**.
-2. Create a **Cloud Firestore** database.
-3. Add `localhost` and the deployed host (such as `switchquest.web.app`) under **Authentication → Settings → Authorized domains**.
-4. From this folder, run `firebase login` once, then `firebase deploy --only firestore:rules` to publish the supplied ownership rules.
-5. Run `firebase deploy --only hosting` to publish the site, or use `python -m http.server 8000` in this folder for local testing at `http://localhost:8000`.
+- Sign in with Google. On first sign-in, choose a target date for the job switch.
+- Choose an avatar and update the switch target date later.
+- Open any of the three levels. Beginner, Experienced, and Expert are available from the start.
+- Practice the built-in syllabus:
+  - **DSA:** 150 LeetCode questions split 50 / 60 / 40 across the three levels. Each question includes a topic, difficulty, company signal, and LeetCode link.
+  - **LLD:** 20 design quests split 7 / 7 / 6, plus 15 conceptual trails with 15 prompts each, distributed five trails per level.
+  - **HLD:** 20 system-design quests split 5 / 8 / 7. Each has scope notes and a reference link.
+- Save notes and status for each quest. DSA, LLD design, and HLD design quests need a GitHub repository link to count as submitted. LLD theory prompts do not need a GitHub link.
+- View personal completion totals and XP on the progress board. Saved progress remains associated with the Google account across sessions.
 
-The app uses Firebase's modular browser SDK directly from `gstatic`, so a build step and `npm install firebase` are not needed. It must be opened from localhost or HTTPS; `file://` does not support the Google auth redirect flow.
+### Admin
 
-## Firestore layout
+The account configured as the syllabus admin opens the admin view after sign-in. It provides:
 
-- `users/{uid}`: Google profile, avatar, target date, and timestamps.
-- `users/{uid}/quests/{questId}`: status, notes, GitHub proof link, and update timestamp.
-- `appConfig/syllabus`: shared, editable syllabus JSON with a version number and editor metadata.
+- **Players:** a read-only view of all accounts, including email, display name, avatar, UID, switch target, join date, last login, last activity, XP, and progress by level. Use **Refresh users** to reload the roster.
+- **Syllabus:** edit and publish the shared syllabus JSON. Changes are stored in Firestore and appear for signed-in players.
+- **Log out.** Admin accounts do not enter the player quest flow.
 
-The syllabus editor appears for `nupurpahuja1262@gmail.com`. Keep question IDs stable when changing titles or links; that keeps existing user progress attached. New questions and topics are stored in Firestore when the admin saves the JSON. Removed questions remain in user quest documents but no longer appear in the current syllabus.
+The admin email is configured in both `firebase-config.js` and `firestore.rules`. Keep those values in sync when changing the admin.
 
-The built-in catalog is revision 2, based on the SwitchQuest question-bank PDF: 150 unique NeetCode 150 DSA questions split 50/60/40; 20 LLD design quests split 7/7/6; and 20 HLD design quests split 5/8/7. DSA cards include topic, difficulty, public company signal, stable DSA-001…DSA-150 catalog IDs, and LeetCode links. LLD/HLD design cards include the expected scope and reference links. The 15 conceptual LLD trails remain available, distributed five per level, with 15 prompts per trail. All three levels are open from the start. Practical tasks require a GitHub repository URL; theory tasks do not.
+## Technical use cases
 
-When the built-in catalog is newer than `appConfig/syllabus`, the app uses the built-in catalog until the syllabus admin publishes it. Sign in as `nupurpahuja1262@gmail.com`, open **Syllabus**, and save the displayed JSON once to publish catalog revision 2 to Firestore for all users. Existing matching DSA progress keeps its stored problem IDs; removed/renumbered quests no longer count toward current syllabus totals.
+### Sign-in and profile lifecycle
 
-## Access and privacy
+1. Firebase Authentication signs the player in with Google.
+2. The app reads `users/{uid}`. If it is a new account, it creates a profile document.
+3. First-time players save a target date. The app updates `lastLoginAt` on every sign-in.
+4. Profile and quest snapshots keep the current session in sync with Firestore.
 
-Firebase Web App configuration is designed to be included in browser code. Never add a service-account key to this folder. Firestore rules restrict profile edits and quest writes to the signed-in owner. The configured admin can read all user profiles and quest records for the read-only Players dashboard, and is the only account that can write the shared syllabus. The dashboard shows email, display name, avatar, UID, switch target, account creation, last login, last activity, XP and completion by level. Client-side validation checks GitHub URL shape but cannot verify repository ownership.
+### Quest progress lifecycle
+
+1. The app builds task cards from the built-in catalog or the published Firestore syllabus.
+2. Saving a task writes its status, notes, GitHub link, and timestamp to `users/{uid}/quests/{questId}`.
+3. Completion counts and XP are calculated from the current syllabus and the user’s saved quest records.
+
+### Shared syllabus lifecycle
+
+1. The built-in catalog is the fallback when no current catalog document is published.
+2. The admin edits the JSON in the **Syllabus** screen and saves it.
+3. The app writes the versioned document to `appConfig/syllabus`; active clients receive the updated document through Firestore.
+4. Keep quest and topic IDs stable when editing titles or links to preserve references to saved progress.
+
+### Admin roster lifecycle
+
+The admin queries the `users` collection and reads each user’s `quests` subcollection. Firestore rules allow the configured admin to read these records. Profile edits and quest writes remain limited to the record owner.
+
+## Technology
+
+| Area | Technology |
+| --- | --- |
+| Languages | HTML, CSS, JavaScript (ES modules) |
+| UI framework | None; the interface uses browser-native JavaScript and DOM APIs |
+| Authentication | Firebase Authentication with Google provider |
+| Database | Cloud Firestore |
+| Browser SDK | Firebase modular JavaScript SDK 13.4.0, loaded from `gstatic` |
+| Hosting | Firebase Hosting |
+| Access control | Cloud Firestore Security Rules |
+| External learning links | LeetCode, Hello Interview, and curated GitHub references |
+
+This is a static web app. It has no server API, build pipeline, or JavaScript framework. Firebase SDK modules load directly in the browser, so installing npm packages is not required to run or deploy this version.
+
+## Project structure
+
+```text
+interview-quest/
+├── index.html             # Page structure and responsive styling
+├── app.js                 # UI, Firebase Auth, Firestore reads and writes
+├── question-bank.js       # LLD theory prompts and shared question helpers
+├── updated-syllabus.js    # Version 2 DSA, LLD, and HLD catalog
+├── firebase-config.js     # Firebase Web App config and admin email
+├── firestore.rules        # Firestore read/write access rules
+├── firebase.json          # Hosting and Firestore deployment configuration
+├── .firebaserc            # Default Firebase project alias
+├── .gitignore             # Excludes Firebase cache and generated files
+└── vercel.json            # Optional Vercel static-hosting config
+```
+
+## Firestore data model
+
+| Path | Contents | Access |
+| --- | --- | --- |
+| `users/{uid}` | Display name, email, avatar, target date, start date, creation time, and last login | Owner read/write; admin read |
+| `users/{uid}/quests/{questId}` | Quest status, notes, GitHub link, and update time | Owner read/write; admin read |
+| `appConfig/syllabus` | Shared syllabus JSON, catalog version, editor UID, and update time | Signed-in read; configured admin write |
+
+Firestore documents are created by the app as accounts sign in and quests are saved. No collections need to be added manually in the Firebase Console.
+
+## Local development
+
+### Prerequisites
+
+- A Firebase project with Google sign-in enabled.
+- A Cloud Firestore database.
+- `localhost` listed in Firebase Authentication’s authorized domains.
+- Python 3 or another static file server.
+
+### Run locally
+
+From this folder, start a static server:
+
+```powershell
+python -m http.server 8000
+```
+
+Open [http://localhost:8000](http://localhost:8000). Do not open `index.html` directly with `file://`; Firebase sign-in requires localhost or HTTPS.
+
+## Firebase setup and deployment
+
+The Firebase Web App settings for project `switchquest` are in `firebase-config.js`. Web app config is intended for client-side code; do not place a Firebase service-account key or private key in this repository.
+
+Before the first sign-in, enable **Authentication → Sign-in method → Google**, create Firestore, and authorize the local or deployed hostname. Then deploy from this folder:
+
+```powershell
+firebase login
+firebase deploy --only firestore:rules,hosting --project switchquest
+```
+
+If the admin email or rules change, redeploy both services. To publish a newly updated built-in syllabus to Firestore, sign in as the configured admin, open **Syllabus**, and save the displayed JSON once.
+
+## GitHub
+
+The app stores a player-provided GitHub repository URL as quest evidence. It does not use the GitHub API, read repository contents, or automatically sync commits.
+
+## Security notes
+
+- `firebase-config.js` contains public Firebase Web App configuration, not a service-account credential.
+- Firestore Security Rules protect user and quest data. Do not rely on hidden UI buttons as an access-control boundary.
+- The admin can read users’ profile and quest data for the Players dashboard. Only owners can edit their profiles or quest records.
+- Keep `firebase-config.js` and `firestore.rules` admin email values aligned.
