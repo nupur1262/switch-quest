@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Keep this address in sync with adminEmail in firebase-config.js.
+    function isSyllabusAdmin() {
+      return signedIn() && request.auth.token.email == 'nupurpahuja1262@gmail.com';
+    }
+
+    match /users/{userId} {
+      allow create: if signedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.email == request.auth.token.email;
+      allow read: if signedIn() && (request.auth.uid == userId || isSyllabusAdmin());
+      allow update: if signedIn()
+                    && request.auth.uid == userId
+                    && request.resource.data.email == resource.data.email;
+      allow delete: if signedIn() && request.auth.uid == userId;
+
+      match /quests/{questId} {
+        allow read: if signedIn()
+                    && (request.auth.uid == userId || isSyllabusAdmin());
+        allow write: if signedIn() && request.auth.uid == userId;
+      }
+    }
+
+    match /appConfig/syllabus {
+      allow read: if signedIn();
+      allow create, update: if isSyllabusAdmin();
+      allow delete: if false;
+    }
+  }
+}
